@@ -14,11 +14,12 @@ patch_all()
 import sys
 import logging
 import os
+from urllib.parse import urlparse
 
 import requests
 
 import jinja2
-from flask import Flask, request, send_from_directory, redirect, Response
+from flask import Flask, request, send_from_directory, redirect, Response, url_for
 
 MYDIR = os.path.abspath(os.path.dirname(os.path.dirname('__file__')))
 sys.path.append("%s/lib/" % MYDIR)
@@ -52,6 +53,46 @@ def is_html_needed(user_agent):
     if any([x in user_agent for x in plaintext_clients]):
         return False
     return True
+
+def is_safe_url_for_redirect(url):
+    """
+    Validate that a URL is safe for redirect to prevent open redirect attacks.
+    This is a general-purpose helper function that can be reused throughout the application.
+    
+    Args:
+        url (str): The URL to validate
+        
+    Returns:
+        bool: True if the URL is safe for redirect (relative path only), False otherwise
+        
+    Security considerations:
+    - Rejects URLs with schemes (http, https, ftp, etc.)
+    - Rejects URLs with network locations (domains)
+    - Rejects protocol-relative URLs starting with '//'
+    - Only allows relative paths within the current application
+    """
+    if not url:
+        return False
+    
+    # Parse the URL to check for external redirects
+    parsed = urlparse(url)
+    
+    # Reject if it has a scheme (http/https/ftp/etc) or netloc (domain)
+    if parsed.scheme or parsed.netloc:
+        return False
+    
+    # Reject if it starts with // which could be interpreted as a protocol-relative URL
+    if url.startswith('//'):
+        return False
+    
+    return True
+
+def is_safe_topic(topic):
+    """
+    Validate that topic parameter is safe for redirect.
+    This is a wrapper around is_safe_url_for_redirect for backward compatibility.
+    """
+    return is_safe_url_for_redirect(topic)
 
 @app.route('/files/<path:path>')
 def send_static(path):
@@ -178,7 +219,12 @@ def answer(topic=None):
         return "OK\n"
 
     if 'topic' in request.args:
-        return redirect("/%s" % request.args.get('topic'))
+        topic_param = request.args.get('topic')
+        if is_safe_topic(topic_param):
+            return redirect("/%s" % topic_param)
+        else:
+            # Reject unsafe redirect attempts by redirecting to home page
+            return redirect("/")
 
     if topic is None:
         topic = ":firstpage"
