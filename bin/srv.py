@@ -18,7 +18,8 @@ import os
 import requests
 
 import jinja2
-from flask import Flask, request, send_from_directory, redirect, Response
+from flask import Flask, request, send_from_directory, redirect, Response, url_for
+from urllib.parse import urlparse
 
 MYDIR = os.path.abspath(os.path.dirname(os.path.dirname('__file__')))
 sys.path.append("%s/lib/" % MYDIR)
@@ -178,7 +179,15 @@ def answer(topic=None):
         return "OK\n"
 
     if 'topic' in request.args:
-        return redirect("/%s" % request.args.get('topic'))
+        topic_param = request.args.get('topic')
+        # Validate the topic parameter to prevent open redirect
+        parsed_url = urlparse(topic_param)
+        # Only allow relative paths without scheme, netloc, or absolute paths
+        if parsed_url.netloc or parsed_url.scheme:
+            # If it contains a scheme or network location, it's potentially malicious
+            return "Invalid topic parameter", 400
+        # Use url_for to generate a safe redirect to the topic
+        return redirect("/%s" % topic_param.lstrip('/'))
 
     if topic is None:
         topic = ":firstpage"
